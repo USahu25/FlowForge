@@ -1,5 +1,29 @@
 const mongoose = require("mongoose");
 
+function isValidConditionPath(field) {
+  if (typeof field !== "string" || field.length === 0) {
+    return false;
+  }
+
+  const forbiddenSegments = new Set([
+    "__proto__",
+    "prototype",
+    "constructor"
+  ]);
+  const segments = field.split(".");
+
+  return segments.every((segment) => {
+    if (
+      forbiddenSegments.has(segment) ||
+      !/^(?:[A-Za-z_$][A-Za-z0-9_$]*|0|[1-9][0-9]*)$/.test(segment)
+    ) {
+      return false;
+    }
+
+    return true;
+  });
+}
+
 const executionErrorSchema = new mongoose.Schema(
   {
     code: {
@@ -149,6 +173,17 @@ const approvalStateSchema = new mongoose.Schema(
       required: [true, "Approval node ID is required"],
       trim: true,
       maxlength: [100, "Approval node ID cannot exceed 100 characters"]
+    },
+    revision: {
+      type: Number,
+      default: 0,
+      min: [0, "Approval revision cannot be negative"],
+      validate: {
+        validator(value) {
+          return Number.isInteger(value);
+        },
+        message: "Approval revision must be a non-negative integer"
+      }
     },
     requiredApprovers: {
       type: [
@@ -315,7 +350,12 @@ const snapshotConditionRuleSchema = new mongoose.Schema(
       type: String,
       required: true,
       trim: true,
-      maxlength: [100, "Condition field cannot exceed 100 characters"]
+      maxlength: [100, "Condition field cannot exceed 100 characters"],
+      validate: {
+        validator: isValidConditionPath,
+        message:
+          "Condition field must be a safe dot-separated path with identifier or numeric array-index segments"
+      }
     },
     operator: {
       type: String,
@@ -393,6 +433,21 @@ const snapshotEndConfigSchema = new mongoose.Schema(
       trim: true,
       maxlength: [500, "End message cannot exceed 500 characters"],
       default: ""
+    }
+  },
+  { _id: false, strict: "throw" }
+);
+
+const workerLeaseSchema = new mongoose.Schema(
+  {
+    token: {
+      type: String,
+      required: [true, "Worker lease token is required"],
+      trim: true
+    },
+    expiresAt: {
+      type: Date,
+      required: [true, "Worker lease expiry is required"]
     }
   },
   { _id: false, strict: "throw" }
@@ -682,6 +737,10 @@ const executionSchema = new mongoose.Schema(
       ref: "User",
       required: [true, "Initiator is required"]
     },
+    workerLease: {
+      type: workerLeaseSchema,
+      default: undefined
+    },
     status: {
       type: String,
       enum: [
@@ -764,6 +823,16 @@ executionSchema.pre("validate", function () {
       .filter((node) => node.type === "approval")
       .map((node) => [String(node.id), node])
   );
+
+  if (
+    this.workerLease &&
+    (!this.workerLease.token || !this.workerLease.expiresAt)
+  ) {
+    this.invalidate(
+      "workerLease",
+      "Worker lease requires both token and expiresAt"
+    );
+  }
 
   const approvalNodeIds = new Set();
 

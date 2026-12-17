@@ -300,6 +300,109 @@ async function run() {
     }
   );
 
+  try {
+    const document = execution({
+      workerLease: {
+        token: "worker-lease-token",
+        expiresAt: new Date(Date.now() + 30000)
+      },
+      workflowSnapshot: snapshot({
+        nodes: [
+          startNode(),
+          approvalNode("approval-1", [approverId]),
+          endNode()
+        ]
+      }),
+      approvalStates: [{
+        nodeId: "approval-1",
+        requiredApprovers: [approverId]
+      }]
+    });
+    await document.validate();
+    assert.equal(document.approvalStates[0].revision, 0);
+    assert.equal(document.workerLease.token, "worker-lease-token");
+    recordResult("Valid worker lease and approval revision defaults", true);
+  } catch (error) {
+    recordResult(
+      "Valid worker lease and approval revision defaults",
+      false,
+      error.message
+    );
+  }
+
+  await expectReject(
+    "Worker lease requires token and expiry",
+    () => createAndValidate({
+      workerLease: {
+        token: "worker-lease-token"
+      }
+    }),
+    /Worker lease expiry is required|Worker lease requires both token and expiresAt/
+  );
+
+  await expectReject(
+    "Approval revision must be a non-negative integer",
+    () => createAndValidate({
+      workflowSnapshot: snapshot({
+        nodes: [
+          startNode(),
+          approvalNode("approval-1", [approverId]),
+          endNode()
+        ]
+      }),
+      approvalStates: [{
+        nodeId: "approval-1",
+        requiredApprovers: [approverId],
+        revision: 1.5
+      }]
+    }),
+    /Approval revision must be a non-negative integer/
+  );
+
+  await expectPass(
+    "Condition path permits object properties and canonical array indexes",
+    {
+      workflowSnapshot: snapshot({
+        nodes: [
+          startNode(),
+          conditionNode("condition-1", [{
+            field: "items.0.price",
+            operator: "greaterThan",
+            value: 10
+          }]),
+          endNode()
+        ]
+      })
+    }
+  );
+
+  for (const field of [
+    "",
+    "items[0].price",
+    "items..price",
+    "data.__proto__.enabled",
+    "data.constructor.name",
+    "items.01.price"
+  ]) {
+    await expectReject(
+      `Unsafe Condition field path "${field}"`,
+      () => createAndValidate({
+        workflowSnapshot: snapshot({
+          nodes: [
+            startNode(),
+            conditionNode("condition-1", [{
+              field,
+              operator: "equals",
+              value: true
+            }]),
+            endNode()
+          ]
+        })
+      }),
+      /safe dot-separated path|Path `field` is required|field is required/
+    );
+  }
+
   await expectPass(
     "Valid zero-node progress",
     {

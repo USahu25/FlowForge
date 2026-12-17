@@ -1,5 +1,29 @@
 const mongoose = require("mongoose");
 
+function isValidConditionPath(field) {
+  if (typeof field !== "string" || field.length === 0) {
+    return false;
+  }
+
+  const forbiddenSegments = new Set([
+    "__proto__",
+    "prototype",
+    "constructor"
+  ]);
+  const segments = field.split(".");
+
+  return segments.every((segment) => {
+    if (
+      forbiddenSegments.has(segment) ||
+      !/^(?:[A-Za-z_$][A-Za-z0-9_$]*|0|[1-9][0-9]*)$/.test(segment)
+    ) {
+      return false;
+    }
+
+    return true;
+  });
+}
+
 const pointSchema = new mongoose.Schema(
   {
     x: { type: Number, required: true },
@@ -115,7 +139,12 @@ const conditionRuleSchema = new mongoose.Schema(
       type: String,
       required: true,
       trim: true,
-      maxlength: [100, "Condition field cannot exceed 100 characters"]
+      maxlength: [100, "Condition field cannot exceed 100 characters"],
+      validate: {
+        validator: isValidConditionPath,
+        message:
+          "Condition field must be a safe dot-separated path with identifier or numeric array-index segments"
+      }
     },
     operator: {
       type: String,

@@ -170,3 +170,17 @@ The following activities and verification outcomes are based on the project's de
 2. **Execution and approval API:** Code0 helped add the authenticated HTTP controllers and routes for starting/listing executions and handling pending approvals and responses, plus request/error handling. The developer verified the API and backend suites as part of the recorded 126-test passing run.
 3. **Authentication, dashboard, and visual editor:** Code0 helped build the React/Vite frontend with registration/login, workflow listing, the five-node editor, and draft/publish flows. The developer ran `npm run build`; the recorded production build succeeded with Vite 6.4.6 and 1,687 modules transformed.
 4. **Execution and approval UI integration:** Code0 helped add execution history/details, progress and logs, pending approval actions, and refresh/polling behavior. The developer verified the frontend production build. Browser end-to-end testing was not performed, as noted above.
+
+## Application Screenshots
+
+### Dashboard
+![FlowForge Dashboard](docs/screenshots/dashboard.png)
+
+### Execution Waiting for Approval
+![Execution Waiting for Approval](docs/screenshots/execution-waiting-approval.png)
+
+### Approval Inbox
+![Approval Inbox](docs/screenshots/approvals-inbox.png)
+
+### Completed Workflow Execution
+![Completed Workflow Execution](docs/screenshots/execution-completed.png)

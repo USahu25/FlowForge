@@ -323,6 +323,7 @@ function createWorkflowApprovalService({
 
       const update = {
         $set: {
+          "context.approved": approved,
           approvalStates,
           nodeLogs,
           progress: calculateProgress(

@@ -159,6 +159,26 @@ function createFakeExecutionModel(initialState, options = {}) {
     return clone(state);
   }
 
+  function applySetFields(fields) {
+    for (const [path, value] of Object.entries(clone(fields))) {
+      const segments = path.split(".");
+      let target = state;
+
+      for (const segment of segments.slice(0, -1)) {
+        if (
+          target[segment] === null ||
+          typeof target[segment] !== "object" ||
+          Array.isArray(target[segment])
+        ) {
+          target[segment] = {};
+        }
+        target = target[segment];
+      }
+
+      target[segments[segments.length - 1]] = value;
+    }
+  }
+
   const model = {
     async findById(id) {
       operations.push({ type: "read", id });
@@ -233,7 +253,7 @@ function createFakeExecutionModel(initialState, options = {}) {
           return null;
         }
 
-        Object.assign(state, clone(update.$set));
+        applySetFields(update.$set);
         for (const key of Object.keys(update.$unset || {})) {
           delete state[key];
         }
@@ -288,7 +308,7 @@ function createFakeExecutionModel(initialState, options = {}) {
         ) {
           return null;
         }
-        Object.assign(state, clone(update.$set));
+        applySetFields(update.$set);
         for (const key of Object.keys(update.$unset || {})) {
           delete state[key];
         }
@@ -367,7 +387,9 @@ async function run() {
   });
 
   await test("All mode rejection fails immediately with a failed Approval log", async () => {
-    const fake = createFakeExecutionModel(makeExecution({ decisionMode: "all" }));
+    const execution = makeExecution({ decisionMode: "all" });
+    execution.context = { requestId: "preserved" };
+    const fake = createFakeExecutionModel(execution);
     const service = createApprovalService(fake);
     const result = await service.submitApprovalResponse(
       String(executionId),
@@ -379,6 +401,8 @@ async function run() {
     assert.ok(result.completedAt);
     assert.equal(result.currentNodeId, "approval");
     assert.equal(result.approvalStates[0].resolution, "rejected");
+    assert.equal(result.context.approved, false);
+    assert.equal(result.context.requestId, "preserved");
     assert.equal(result.approvalStates[0].resumeClaimed, false);
     assert.equal(result.nodeLogs.length, 2);
     assert.equal(
@@ -627,11 +651,39 @@ async function run() {
     assert.equal(fake.state.currentNodeId, "next");
   });
 
-  await test("Approval advances once and execution reacquires a fresh lease", async () => {
-    const fake = createFakeExecutionModel(makeExecution({
+  await test("Approval result drives a Boolean Condition after resuming", async () => {
+    const execution = makeExecution({
       decisionMode: "any",
-      approvers: [approverOne]
-    }));
+      approvers: [approverOne],
+      nodes: [
+        startNode(),
+        approvalNode(),
+        {
+          id: "condition",
+          type: "condition",
+          label: "Approved?",
+          position: { x: 200, y: 0 },
+          config: {
+            match: "all",
+            rules: [{
+              field: "approved",
+              operator: "equals",
+              value: true
+            }]
+          }
+        },
+        { ...endNode(), id: "approved-end" },
+        { ...endNode(), id: "rejected-end" }
+      ],
+      edges: [
+        edge("start-approval", "start", "approval"),
+        edge("approval-condition", "approval", "condition"),
+        { ...edge("condition-approved", "condition", "approved-end"), branch: true },
+        { ...edge("condition-rejected", "condition", "rejected-end"), branch: false }
+      ]
+    });
+    execution.context = { requestId: "preserved" };
+    const fake = createFakeExecutionModel(execution);
     const approvalService = createApprovalService(fake);
     const approved = await approvalService.submitApprovalResponse(
       String(executionId),
@@ -640,7 +692,9 @@ async function run() {
       "approve"
     );
     assert.equal(approved.workerLease, undefined);
-    assert.equal(approved.currentNodeId, "next");
+    assert.equal(approved.currentNodeId, "condition");
+    assert.equal(approved.context.approved, true);
+    assert.equal(approved.context.requestId, "preserved");
 
     const runner = createWorkflowExecutionService({
       ExecutionModel: fake.model,
@@ -649,7 +703,22 @@ async function run() {
     const completed = await runner.executeExecution(String(executionId));
     assert.equal(completed.status, "completed");
     assert.equal(completed.workerLease, undefined);
-    assert.equal(completed.currentNodeId, "end");
+    assert.equal(completed.currentNodeId, "approved-end");
+    assert.equal(completed.progress.completedNodes, 5);
+    assert.equal(completed.progress.totalNodes, 5);
+    assert.equal(completed.progress.percentage, 100);
+    assert.equal(
+      completed.nodeLogs.find((log) => log.nodeId === "condition").output.branch,
+      true
+    );
+    assert.equal(
+      completed.nodeLogs.find((log) => log.nodeId === "approved-end").status,
+      "completed"
+    );
+    assert.equal(
+      completed.nodeLogs.find((log) => log.nodeId === "rejected-end").status,
+      "skipped"
+    );
     assert.equal(
       completed.nodeLogs.filter((log) => log.nodeId === "approval").length,
       1

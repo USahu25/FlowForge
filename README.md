@@ -16,6 +16,8 @@ Processes managed through ad hoc scripts, spreadsheets, or manual hand-offs can 
 - Execution history and an execution detail view.
 - Approval inbox for assigned pending approvals, with approve and reject actions.
 
+Resolved Approval nodes expose a Boolean `context.approved` value to later Condition nodes. It reflects the most recently resolved Approval node, so workflows with multiple approvals cannot use this shared field to distinguish each node's result.
+
 ## Technology stack
 
 | Area | Technologies |

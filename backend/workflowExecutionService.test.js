@@ -140,8 +140,8 @@ function createHarness(workflow, options = {}) {
       return copyState();
     },
 
-    async findOneAndUpdate(filter, update) {
-      operations.push({ type: "update", filter, update });
+    async findOneAndUpdate(filter, update, queryOptions = {}) {
+      operations.push({ type: "update", filter, update, options: queryOptions });
 
       if (
         Array.isArray(update) &&
@@ -508,7 +508,9 @@ async function run() {
         Array.isArray(operation.update) &&
         operation.filter.status.$in
     );
+    assert.ok(claim);
     assert.ok(claim.filter.$or.some((entry) => entry.$expr));
+    assert.equal(claim.options.updatePipeline, true);
     assert.equal(
       claim.update[0].$set.workerLease.expiresAt.$dateAdd.amount,
       30
@@ -520,6 +522,13 @@ async function run() {
         operation.filter["workerLease.token"]
     );
     assert.ok(guardedUpdates.length > 0);
+    const leaseRenewals = guardedUpdates.filter((operation) =>
+      Array.isArray(operation.update)
+    );
+    assert.ok(leaseRenewals.length > 0);
+    for (const renewal of leaseRenewals) {
+      assert.equal(renewal.options.updatePipeline, true);
+    }
     assert.deepEqual(
       guardedUpdates.map((operation) => operation.filter.currentNodeId),
       ["start", "start", "end", "end"]

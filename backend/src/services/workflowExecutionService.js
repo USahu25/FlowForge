@@ -569,7 +569,7 @@ function createWorkflowExecutionService({
           }
         }
       ],
-      { new: true }
+      { new: true, updatePipeline: true }
     );
   }
 
@@ -589,7 +589,7 @@ function createWorkflowExecutionService({
           }
         }
       ],
-      { new: true }
+      { new: true, updatePipeline: true }
     );
   }
 

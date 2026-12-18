@@ -44,13 +44,18 @@ const cors = require("cors");
 const connectDB = require("./config/db");
 const authRoutes = require("./routes/authRoutes");
 const workflowRoutes = require("./routes/workflowRoutes");
+const executionRoutes = require("./routes/executionRoutes");
+const approvalRoutes = require("./routes/approvalRoutes");
+const { jsonBodyParser, errorHandler } = require("./middleware/apiMiddleware");
 
 const app = express();
 
 app.use(cors());
-app.use(express.json());
+app.use(jsonBodyParser);
 app.use("/api/auth", authRoutes);
 app.use("/api/workflows", workflowRoutes);
+app.use("/api/executions", executionRoutes);
+app.use("/api/approvals", approvalRoutes);
 
 app.get("/", (req, res) => {
   res.status(200).json({
@@ -66,29 +71,7 @@ app.use("/api", (req, res) => {
   });
 });
 
-app.use((err, req, res, next) => {
-  if (res.headersSent) {
-    return next(err);
-  }
-
-  if (
-    err instanceof SyntaxError &&
-    err.status === 400 &&
-    "body" in err
-  ) {
-    return res.status(400).json({
-      success: false,
-      message: "Malformed JSON request body"
-    });
-  }
-
-  console.error("Unhandled request error:", err.message);
-
-  return res.status(500).json({
-    success: false,
-    message: "Internal server error"
-  });
-});
+app.use(errorHandler);
 
 const startServer = async () => {
   try {
